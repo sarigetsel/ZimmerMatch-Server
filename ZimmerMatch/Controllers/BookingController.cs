@@ -36,12 +36,14 @@ namespace ZimmerMatch.Controllers
         }
 
         [HttpGet("{id}")]
+        [Authorize]
         public async Task<IActionResult> Get(int id)
         {
             try
             {
                 var book = await _service.GetById(id);
                 if (book == null) return NotFound();
+                if (!await CanViewBooking(book)) return Forbid();
                 return Ok(book);
             }
             catch
@@ -95,13 +97,20 @@ namespace ZimmerMatch.Controllers
         }
 
         [HttpPost]
+        [Authorize]
         public async Task<IActionResult> Post([FromBody] BookingDto booking)
         {
             if (booking == null || !ModelState.IsValid)
                 return BadRequest(ModelState);
 
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdClaim)) return Unauthorized();
+
             try
             {
+                // The booking always belongs to the logged-in user
+                booking.UserId = int.Parse(userIdClaim);
+
                 if (!Enum.IsDefined(typeof(BookingStatus), booking.Status))
                     booking.Status = BookingStatus.Confirmed;
 
@@ -147,6 +156,7 @@ namespace ZimmerMatch.Controllers
         }
 
         [HttpPut("{id}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Put(int id, [FromBody] BookingDto booking)
         {
             if (booking == null || !ModelState.IsValid)
@@ -165,6 +175,7 @@ namespace ZimmerMatch.Controllers
         }
 
         [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Delete(int id)
         {
             try
@@ -176,6 +187,19 @@ namespace ZimmerMatch.Controllers
             {
                 return StatusCode(500, "Failed to delete booking.");
             }
+        }
+
+        // A booking is visible to the guest who made it, the property owner and an admin
+        private async Task<bool> CanViewBooking(BookingDto booking)
+        {
+            if (User.IsInRole("Admin")) return true;
+
+            if (!int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+                return false;
+            if (booking.UserId == userId) return true;
+
+            var ownerBookings = await _service.GetBookingsByOwner(userId);
+            return ownerBookings.Any(b => b.BookingId == booking.BookingId);
         }
     }
 }

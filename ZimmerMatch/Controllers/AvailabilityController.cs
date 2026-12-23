@@ -17,10 +17,12 @@ namespace ZimmerMatch.Controllers
     public class AvailabilityController : ControllerBase
     {
         private readonly IService<AvailabilityDto> _service;
+        private readonly IZimmerService _zimmerService;
 
-        public AvailabilityController(IService<AvailabilityDto> service)
+        public AvailabilityController(IService<AvailabilityDto> service, IZimmerService zimmerService)
         {
             _service = service;
+            _zimmerService = zimmerService;
         }
 
         [HttpGet]
@@ -81,6 +83,8 @@ namespace ZimmerMatch.Controllers
 
             try
             {
+                if (!await CanManageZimmer(availability.ZimmerId)) return Forbid();
+
                 var newAvailability = await _service.AddItem(availability);
                 return Ok(newAvailability);
             }
@@ -99,6 +103,11 @@ namespace ZimmerMatch.Controllers
 
             try
             {
+                var existing = await _service.GetById(id);
+                if (existing == null) return NotFound();
+                if (!await CanManageZimmer(existing.ZimmerId) || !await CanManageZimmer(availability.ZimmerId))
+                    return Forbid();
+
                 var updatedAvailability = await _service.UpdateItem(id, availability);
                 if (updatedAvailability == null)
                     return NotFound();
@@ -117,6 +126,10 @@ namespace ZimmerMatch.Controllers
         {
             try
             {
+                var existing = await _service.GetById(id);
+                if (existing == null) return NotFound();
+                if (!await CanManageZimmer(existing.ZimmerId)) return Forbid();
+
                 await _service.DeleteItem(id);
                 return NoContent();
             }
@@ -124,6 +137,16 @@ namespace ZimmerMatch.Controllers
             {
                 return StatusCode(500, "Failed to delete availability.");
             }
+        }
+
+        // Owners can manage dates only for their own properties
+        private async Task<bool> CanManageZimmer(int zimmerId)
+        {
+            if (User.IsInRole("Admin")) return true;
+
+            var zimmer = await _zimmerService.GetById(zimmerId);
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            return zimmer != null && zimmer.OwnerId.ToString() == userId;
         }
     }
 }

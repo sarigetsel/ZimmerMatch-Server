@@ -97,6 +97,10 @@ namespace ZimmerMatch.Controllers
             if (user == null || !ModelState.IsValid)
                 return BadRequest(ModelState);
 
+            // Admin accounts cannot be created through public registration
+            if (user.Role != UserRole.Guest && user.Role != UserRole.Owner)
+                return BadRequest("Invalid role.");
+
             try
             {
                 var exists = (await _service.GetAll()).Any(u => u.Email == user.Email);
@@ -131,6 +135,13 @@ namespace ZimmerMatch.Controllers
 
             try
             {
+                // Only an admin can change a user's role
+                if (currentUser.Role != UserRole.Admin)
+                {
+                    var existingUser = await _service.GetById(id);
+                    user.Role = existingUser.Role;
+                }
+
                 var updatedUser = await _service.UpdateItem(id, user);
                 updatedUser.Password = null;
                 return Ok(updatedUser);
